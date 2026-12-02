@@ -165,6 +165,13 @@ body { overflow-x: hidden; }
   .brand { font-size: 10px; }
 }
 
+
+.prayer-stats{max-width:520px;margin:28px auto 0;padding:20px;border:1px solid var(--line);border-radius:16px;background:rgba(20,25,31,.72);display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.prayer-stat{display:flex;flex-direction:column;gap:4px}
+.prayer-stat strong{font: bold clamp(28px,5vw,38px) Arial,sans-serif;color:var(--gold2)}
+.prayer-stat span{font:11px Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.stats-message{grid-column:1/-1;margin:0;color:var(--muted);font:12px Arial,sans-serif}
+
 </style>
 </head>
 <body>
@@ -249,14 +256,96 @@ AMEN AMEN SAUSAGE</div></div>
 <p class="lead">Произнеси священное слово и получи благословение Великого Сосисочного Бога.</p>
 <button class="pray-btn" id="prayButton" type="button">🙏 Помолиться</button>
 <div id="blessing" role="status" aria-live="polite"></div>
+
+<div class="prayer-stats" aria-live="polite">
+  <div class="prayer-stat"><strong id="totalPrayers">—</strong><span>Всего молитв</span></div>
+  <div class="prayer-stat"><strong id="todayPrayers">—</strong><span>Сегодня (UTC)</span></div>
+  <p id="statsMessage" class="stats-message">Загружаем летопись молитв...</p>
+</div>
 </section>
 </main>
 <footer>СОСИСОЧНОЕ ПИСАНИЕ · ХРАНИТЕЛИ СВЯЩЕННОГО САЛАТА · SAUSAGE</footer>
+<!-- Supabase JS: библиотека для связи сайта с базой данных -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-document.getElementById('prayButton').addEventListener('click', function(){
+  // 1. Вставь сюда URL проекта и публичный anon/publishable key из Supabase.
+  // Не вставляй сюда service_role key — его нельзя публиковать на сайте!
+  const SUPABASE_URL = 'ВСТАВЬ_URL_ПРОЕКТА';
+  const SUPABASE_ANON_KEY = 'ВСТАВЬ_ПУБЛИЧНЫЙ_ANON_ИЛИ_PUBLISHABLE_KEY';
+
+  const button = document.getElementById('prayButton');
   const blessing = document.getElementById('blessing');
-  blessing.textContent = 'Вы благословлены Великим SAUSAGE 🌭';
-  this.textContent = '❤️ Благословение получено';
-});
+  const totalElement = document.getElementById('totalPrayers');
+  const todayElement = document.getElementById('todayPrayers');
+  const statsMessage = document.getElementById('statsMessage');
+
+  const isConfigured =
+    SUPABASE_URL.startsWith('https://') &&
+    !SUPABASE_URL.includes('ВСТАВЬ') &&
+    SUPABASE_ANON_KEY.length > 20 &&
+    !SUPABASE_ANON_KEY.includes('ВСТАВЬ');
+
+  let supabaseClient = null;
+  if (isConfigured) {
+    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  } else {
+    statsMessage.textContent = 'Подключи Supabase: добавь URL и публичный ключ в код сайта.';
+    totalElement.textContent = '—';
+    todayElement.textContent = '—';
+  }
+
+  async function loadPrayerStats() {
+    if (!supabaseClient) return;
+
+    const { data, error } = await supabaseClient.rpc('get_prayer_stats');
+    if (error) {
+      statsMessage.textContent = 'Не удалось загрузить статистику. Проверь SQL-функцию и настройки Supabase.';
+      console.error('Ошибка загрузки статистики:', error);
+      return;
+    }
+
+    const stats = Array.isArray(data) ? data[0] : data;
+    if (stats) {
+      totalElement.textContent = Number(stats.total_prayers).toLocaleString('ru-RU');
+      todayElement.textContent = Number(stats.today_prayers).toLocaleString('ru-RU');
+      statsMessage.textContent = 'Летопись обновлена. Каждая успешная молитва записывается в общую базу.';
+    }
+  }
+
+  button.addEventListener('click', async function () {
+    if (!supabaseClient) {
+      blessing.textContent = 'Сначала подключи базу данных Supabase.';
+      return;
+    }
+
+    // Небольшая защита от случайных повторных кликов. Это не полноценная защита от ботов.
+    if (button.disabled) return;
+
+    button.disabled = true;
+    button.textContent = '⏳ Молитва записывается...';
+    blessing.textContent = '';
+
+    const { error } = await supabaseClient.rpc('record_prayer');
+
+    if (error) {
+      blessing.textContent = 'Не удалось записать молитву. Попробуй ещё раз.';
+      console.error('Ошибка записи молитвы:', error);
+      button.textContent = '🙏 Помолиться';
+      button.disabled = false;
+      return;
+    }
+
+    blessing.textContent = 'Вы благословлены Великим SAUSAGE 🌭';
+    button.textContent = '❤️ Благословение получено';
+    await loadPrayerStats();
+
+    // Разрешаем следующую молитву через 3 секунды.
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = '🙏 Помолиться';
+    }, 3000);
+  });
+
+  loadPrayerStats();
 </script>
 </body></html>
